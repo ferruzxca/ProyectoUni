@@ -1,0 +1,555 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum RoleSlug {
+  STUDENT
+  TEACHER
+  SUPER_ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+enum CourseStatus {
+  DRAFT
+  IN_REVIEW
+  PUBLISHED
+  ARCHIVED
+}
+
+enum EnrollmentStatus {
+  ENROLLED
+  IN_PROGRESS
+  COMPLETED
+}
+
+enum EnrollmentResult {
+  PENDING
+  PASSED
+  FAILED
+}
+
+enum ExamAttemptStatus {
+  STARTED
+  PASSED
+  FAILED
+}
+
+enum AssetKind {
+  AVATAR
+  IMAGE
+  VIDEO
+  DOCUMENT
+  CERTIFICATE
+  APK
+}
+
+enum AssetProvider {
+  LOCAL
+  S3
+}
+
+enum AssetVisibility {
+  PUBLIC
+  PRIVATE
+}
+
+enum NotificationType {
+  INFO
+  SUCCESS
+  WARNING
+}
+
+enum DownloadTargetType {
+  RESOURCE
+  CERTIFICATE
+  APK
+  MEDIA
+}
+
+enum ContactMessageStatus {
+  NEW
+  IN_PROGRESS
+  RESOLVED
+}
+
+model Role {
+  id          String   @id @default(cuid())
+  slug        RoleSlug @unique
+  name        String
+  description String?
+  users       User[]
+
+  @@map("roles")
+}
+
+model User {
+  id              String               @id @default(cuid())
+  name            String?
+  email           String               @unique
+  emailVerified   DateTime?            @map("email_verified")
+  image           String?
+  passwordHash    String?              @map("password_hash")
+  firstName       String               @map("first_name")
+  lastName        String               @map("last_name")
+  phone           String?
+  status          UserStatus           @default(ACTIVE)
+  lastLoginAt     DateTime?            @map("last_login_at")
+  roleId          String               @map("role_id")
+  avatarAssetId   String?              @map("avatar_asset_id")
+  createdAt       DateTime             @default(now()) @map("created_at")
+  updatedAt       DateTime             @updatedAt @map("updated_at")
+  role            Role                 @relation(fields: [roleId], references: [id])
+  avatarAsset     MediaAsset?          @relation("AvatarAsset", fields: [avatarAssetId], references: [id], onDelete: SetNull)
+  studentProfile  StudentProfile?
+  teacherProfile  TeacherProfile?
+  adminProfile    AdminProfile?
+  accounts        Account[]
+  sessions        Session[]
+  passwordResets  PasswordResetToken[]
+  uploadedAssets  MediaAsset[]         @relation("UploadedAssets")
+  teachingCourses Course[]             @relation("TeacherCourses")
+  enrollments     Enrollment[]         @relation("StudentEnrollments")
+  examAttempts    ExamAttempt[]
+  certificates    Certificate[]        @relation("StudentCertificates")
+  issuedCourses   Certificate[]        @relation("TeacherCertificates")
+  notifications   Notification[]
+  downloads       Download[]
+  activityLogs    ActivityLog[]
+  apkVersions     ApkVersion[]         @relation("ApkUpdatedBy")
+  homeBanners     HomeBanner[]         @relation("BannerUpdatedBy")
+  settingsUpdates PlatformSetting[]    @relation("SettingUpdatedBy")
+
+  @@index([createdAt], map: "users_created_at_idx")
+  @@map("users")
+}
+
+model StudentProfile {
+  userId     String  @id @map("user_id")
+  bio        String?
+  company    String?
+  occupation String?
+  user       User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("student_profiles")
+}
+
+model TeacherProfile {
+  userId        String  @id @map("user_id")
+  bio           String?
+  headline      String?
+  expertise     String?
+  approvalNotes String? @map("approval_notes")
+  user          User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("teacher_profiles")
+}
+
+model AdminProfile {
+  userId   String  @id @map("user_id")
+  position String?
+  notes    String?
+  user     User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("admin_profiles")
+}
+
+model Category {
+  id          String   @id @default(cuid())
+  name        String
+  slug        String   @unique
+  description String?
+  isActive    Boolean  @default(true) @map("is_active")
+  sortOrder   Int      @default(0) @map("sort_order")
+  courses     Course[]
+
+  @@index([isActive, sortOrder], map: "categories_is_active_sort_order_idx")
+  @@map("categories")
+}
+
+model Course {
+  id                      String           @id @default(cuid())
+  slug                    String           @unique
+  title                   String
+  shortDescription        String           @map("short_description")
+  longDescription         String           @map("long_description") @db.Text
+  teacherId               String           @map("teacher_id")
+  categoryId              String           @map("category_id")
+  coverAssetId            String?          @map("cover_asset_id")
+  status                  CourseStatus     @default(DRAFT)
+  durationMinutes         Int              @default(0) @map("duration_minutes")
+  sequentialAccessEnabled Boolean          @default(true) @map("sequential_access_enabled")
+  featured                Boolean          @default(false)
+  publishedAt             DateTime?        @map("published_at")
+  archivedAt              DateTime?        @map("archived_at")
+  createdAt               DateTime         @default(now()) @map("created_at")
+  updatedAt               DateTime         @updatedAt @map("updated_at")
+  teacher                 User             @relation("TeacherCourses", fields: [teacherId], references: [id])
+  category                Category         @relation(fields: [categoryId], references: [id])
+  coverAsset              MediaAsset?      @relation("CourseCovers", fields: [coverAssetId], references: [id], onDelete: SetNull)
+  videos                  CourseVideo[]
+  resources               CourseResource[]
+  exam                    Exam?
+  enrollments             Enrollment[]
+  certificates            Certificate[]
+
+  @@index([status, categoryId, teacherId], map: "courses_status_category_teacher_idx")
+  @@map("courses")
+}
+
+model CourseVideo {
+  id               String           @id @default(cuid())
+  courseId         String           @map("course_id")
+  position         Int
+  title            String
+  description      String?
+  assetId          String           @map("asset_id")
+  thumbnailAssetId String?          @map("thumbnail_asset_id")
+  durationSeconds  Int              @default(0) @map("duration_seconds")
+  createdAt        DateTime         @default(now()) @map("created_at")
+  updatedAt        DateTime         @updatedAt @map("updated_at")
+  course           Course           @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  asset            MediaAsset       @relation("CourseVideoAssets", fields: [assetId], references: [id])
+  thumbnailAsset   MediaAsset?      @relation("CourseVideoThumbnails", fields: [thumbnailAssetId], references: [id], onDelete: SetNull)
+  lessonProgress   LessonProgress[]
+
+  @@unique([courseId, position], map: "course_videos_course_id_position_key")
+  @@map("course_videos")
+}
+
+model CourseResource {
+  id          String     @id @default(cuid())
+  courseId    String     @map("course_id")
+  title       String
+  description String?
+  assetId     String     @map("asset_id")
+  sortOrder   Int        @default(0) @map("sort_order")
+  createdAt   DateTime   @default(now()) @map("created_at")
+  course      Course     @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  asset       MediaAsset @relation("CourseResourceAssets", fields: [assetId], references: [id])
+
+  @@map("course_resources")
+}
+
+model Enrollment {
+  id              String           @id @default(cuid())
+  courseId        String           @map("course_id")
+  studentId       String           @map("student_id")
+  status          EnrollmentStatus @default(ENROLLED)
+  result          EnrollmentResult @default(PENDING)
+  progressPercent Float            @default(0) @map("progress_percent")
+  enrolledAt      DateTime         @default(now()) @map("enrolled_at")
+  lastViewedAt    DateTime?        @map("last_viewed_at")
+  completedAt     DateTime?        @map("completed_at")
+  passedAt        DateTime?        @map("passed_at")
+  course          Course           @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  student         User             @relation("StudentEnrollments", fields: [studentId], references: [id], onDelete: Cascade)
+  lessonProgress  LessonProgress[]
+  examAttempts    ExamAttempt[]
+  certificate     Certificate?
+
+  @@unique([courseId, studentId], map: "enrollments_course_id_student_id_key")
+  @@index([studentId, status, result], map: "enrollments_student_id_status_result_idx")
+  @@map("enrollments")
+}
+
+model LessonProgress {
+  id                  String      @id @default(cuid())
+  enrollmentId        String      @map("enrollment_id")
+  courseVideoId       String      @map("course_video_id")
+  progressPercent     Float       @default(0) @map("progress_percent")
+  lastPositionSeconds Int         @default(0) @map("last_position_seconds")
+  startedAt           DateTime?   @map("started_at")
+  completedAt         DateTime?   @map("completed_at")
+  updatedAt           DateTime    @updatedAt @map("updated_at")
+  enrollment          Enrollment  @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  courseVideo         CourseVideo @relation(fields: [courseVideoId], references: [id], onDelete: Cascade)
+
+  @@unique([enrollmentId, courseVideoId], map: "lesson_progress_enrollment_id_course_video_id_key")
+  @@map("lesson_progress")
+}
+
+model Exam {
+  id                  String         @id @default(cuid())
+  courseId            String         @unique @map("course_id")
+  passingScore        Int            @default(80) @map("passing_score")
+  questionCount       Int            @default(10) @map("question_count")
+  maxAttemptsOverride Int?           @map("max_attempts_override")
+  isPublished         Boolean        @default(false) @map("is_published")
+  course              Course         @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  questions           ExamQuestion[]
+  attempts            ExamAttempt[]
+
+  @@map("exams")
+}
+
+model ExamQuestion {
+  id          String              @id @default(cuid())
+  examId      String              @map("exam_id")
+  position    Int
+  prompt      String
+  explanation String?
+  weight      Int                 @default(10)
+  exam        Exam                @relation(fields: [examId], references: [id], onDelete: Cascade)
+  options     ExamOption[]
+  answers     ExamAttemptAnswer[]
+
+  @@unique([examId, position], map: "exam_questions_exam_id_position_key")
+  @@map("exam_questions")
+}
+
+model ExamOption {
+  id         String              @id @default(cuid())
+  questionId String              @map("question_id")
+  position   Int
+  text       String
+  isCorrect  Boolean             @default(false) @map("is_correct")
+  question   ExamQuestion        @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  answers    ExamAttemptAnswer[]
+
+  @@unique([questionId, position], map: "exam_options_question_id_position_key")
+  @@map("exam_options")
+}
+
+model ExamAttempt {
+  id            String              @id @default(cuid())
+  examId        String              @map("exam_id")
+  enrollmentId  String              @map("enrollment_id")
+  studentId     String              @map("student_id")
+  attemptNumber Int                 @map("attempt_number")
+  score         Int                 @default(0)
+  percentage    Float               @default(0)
+  status        ExamAttemptStatus   @default(STARTED)
+  startedAt     DateTime            @default(now()) @map("started_at")
+  submittedAt   DateTime?           @map("submitted_at")
+  exam          Exam                @relation(fields: [examId], references: [id], onDelete: Cascade)
+  enrollment    Enrollment          @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  student       User                @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  answers       ExamAttemptAnswer[]
+
+  @@unique([examId, enrollmentId, attemptNumber], map: "exam_attempts_exam_id_enrollment_id_attempt_number_key")
+  @@index([studentId, examId, attemptNumber], map: "exam_attempts_student_id_exam_id_attempt_number_idx")
+  @@map("exam_attempts")
+}
+
+model ExamAttemptAnswer {
+  id               String       @id @default(cuid())
+  attemptId        String       @map("attempt_id")
+  questionId       String       @map("question_id")
+  selectedOptionId String?      @map("selected_option_id")
+  isCorrect        Boolean      @default(false) @map("is_correct")
+  attempt          ExamAttempt  @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  question         ExamQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  selectedOption   ExamOption?  @relation(fields: [selectedOptionId], references: [id], onDelete: SetNull)
+
+  @@map("exam_attempt_answers")
+}
+
+model Certificate {
+  id           String     @id @default(cuid())
+  folio        String     @unique
+  enrollmentId String     @unique @map("enrollment_id")
+  courseId     String     @map("course_id")
+  studentId    String     @map("student_id")
+  teacherId    String     @map("teacher_id")
+  score        Int
+  issuedAt     DateTime   @default(now()) @map("issued_at")
+  pdfAssetId   String     @map("pdf_asset_id")
+  enrollment   Enrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  course       Course     @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  student      User       @relation("StudentCertificates", fields: [studentId], references: [id], onDelete: Cascade)
+  teacher      User       @relation("TeacherCertificates", fields: [teacherId], references: [id], onDelete: Cascade)
+  pdfAsset     MediaAsset @relation("CertificatePdfs", fields: [pdfAssetId], references: [id])
+
+  @@map("certificates")
+}
+
+model MediaAsset {
+  id                String           @id @default(cuid())
+  kind              AssetKind
+  provider          AssetProvider
+  bucket            String
+  objectKey         String           @map("object_key")
+  fileName          String           @map("file_name")
+  mimeType          String           @map("mime_type")
+  sizeBytes         Int              @default(0) @map("size_bytes")
+  checksum          String?
+  visibility        AssetVisibility
+  externalUrl       String?          @map("external_url")
+  uploadedById      String?          @map("uploaded_by_id")
+  createdAt         DateTime         @default(now()) @map("created_at")
+  uploadedBy        User?            @relation("UploadedAssets", fields: [uploadedById], references: [id], onDelete: SetNull)
+  avatarUsers       User[]           @relation("AvatarAsset")
+  courseCoverUsages Course[]         @relation("CourseCovers")
+  videoUsages       CourseVideo[]    @relation("CourseVideoAssets")
+  videoThumbnails   CourseVideo[]    @relation("CourseVideoThumbnails")
+  resourceUsages    CourseResource[] @relation("CourseResourceAssets")
+  certificateUsages Certificate[]    @relation("CertificatePdfs")
+  apkUsages         ApkVersion[]     @relation("ApkAssets")
+  bannerUsages      HomeBanner[]     @relation("BannerImages")
+  downloads         Download[]
+
+  @@index([kind, createdAt], map: "media_assets_kind_created_at_idx")
+  @@map("media_assets")
+}
+
+model ApkVersion {
+  id            String      @id @default(cuid())
+  version       String
+  versionCode   Int         @map("version_code")
+  notes         String      @db.Text
+  releaseDate   DateTime    @map("release_date")
+  assetId       String?     @map("asset_id")
+  externalUrl   String?     @map("external_url")
+  isActive      Boolean     @default(false) @map("is_active")
+  fileSizeBytes Int         @default(0) @map("file_size_bytes")
+  checksum      String?
+  updatedById   String?     @map("updated_by_id")
+  createdAt     DateTime    @default(now()) @map("created_at")
+  asset         MediaAsset? @relation("ApkAssets", fields: [assetId], references: [id], onDelete: SetNull)
+  updatedBy     User?       @relation("ApkUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@map("apk_versions")
+}
+
+model HomeBanner {
+  id           String      @id @default(cuid())
+  title        String
+  subtitle     String?
+  ctaLabel     String?     @map("cta_label")
+  ctaUrl       String?     @map("cta_url")
+  imageAssetId String?     @map("image_asset_id")
+  isActive     Boolean     @default(true) @map("is_active")
+  sortOrder    Int         @default(0) @map("sort_order")
+  updatedById  String?     @map("updated_by_id")
+  imageAsset   MediaAsset? @relation("BannerImages", fields: [imageAssetId], references: [id], onDelete: SetNull)
+  updatedBy    User?       @relation("BannerUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@map("home_banners")
+}
+
+model PlatformSetting {
+  id          String   @id @default(cuid())
+  key         String   @unique
+  valueJson   Json     @map("value_json")
+  updatedById String?  @map("updated_by_id")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+  updatedBy   User?    @relation("SettingUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@map("platform_settings")
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String           @map("user_id")
+  type      NotificationType
+  title     String
+  body      String
+  linkUrl   String?          @map("link_url")
+  readAt    DateTime?        @map("read_at")
+  createdAt DateTime         @default(now()) @map("created_at")
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notifications")
+}
+
+model Download {
+  id         String             @id @default(cuid())
+  userId     String?            @map("user_id")
+  assetId    String             @map("asset_id")
+  targetType DownloadTargetType @map("target_type")
+  targetId   String             @map("target_id")
+  ipAddress  String?            @map("ip_address")
+  userAgent  String?            @map("user_agent")
+  createdAt  DateTime           @default(now()) @map("created_at")
+  user       User?              @relation(fields: [userId], references: [id], onDelete: SetNull)
+  asset      MediaAsset         @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@map("downloads")
+}
+
+model ActivityLog {
+  id           String   @id @default(cuid())
+  actorUserId  String?  @map("actor_user_id")
+  action       String
+  entityType   String   @map("entity_type")
+  entityId     String   @map("entity_id")
+  description  String
+  metadataJson Json?    @map("metadata_json")
+  ipAddress    String?  @map("ip_address")
+  userAgent    String?  @map("user_agent")
+  createdAt    DateTime @default(now()) @map("created_at")
+  actorUser    User?    @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt, actorUserId], map: "activity_logs_created_at_actor_user_id_idx")
+  @@map("activity_logs")
+}
+
+model ContactMessage {
+  id        String               @id @default(cuid())
+  name      String
+  email     String
+  message   String               @db.Text
+  status    ContactMessageStatus @default(NEW)
+  createdAt DateTime             @default(now()) @map("created_at")
+
+  @@map("contact_messages")
+}
+
+model PasswordResetToken {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  token     String   @unique
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("password_reset_tokens")
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String  @map("user_id")
+  type              String
+  provider          String
+  providerAccountId String  @map("provider_account_id")
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+  user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@map("accounts")
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique @map("session_token")
+  userId       String   @map("user_id")
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+  @@map("verification_tokens")
+}
